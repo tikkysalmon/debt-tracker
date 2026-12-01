@@ -294,14 +294,29 @@
     return { r: r, c: c, due: c.ptpDate, over: diffDays(TODAY_ISO, c.ptpDate), paidAfter: paidAfter };
   }
   function viewPtp(list) {
-    var days = {}; list.forEach(function (x) { days[x.due] = (days[x.due] || 0) + 1; });
+    var days = {}; list.forEach(function (x) { var d = days[x.due] || (days[x.due] = { n: 0, amt: 0 }); d.n++; d.amt += rowRemain(x.r); });
     var dayKeys = Object.keys(days).sort().reverse();
     if (UI.ptpDay !== 'all' && !days[UI.ptpDay]) UI.ptpDay = 'all';
     var shown = UI.ptpDay === 'all' ? list : list.filter(function (x) { return x.due === UI.ptpDay; });
     var total = shown.reduce(function (s, x) { return s + rowRemain(x.r); }, 0);
-    var chips = '<div class="tabs" style="margin-bottom:12px"><span class="muted" style="align-self:center">วันที่นัดชำระ:</span>' +
-      '<div class="tab sub ' + (UI.ptpDay === 'all' ? 'on' : '') + '" data-cm-act="ptpDay" data-v="all">ทั้งหมด <span class="n">' + list.length + '</span></div>' +
-      dayKeys.slice(0, 31).map(function (d) { return '<div class="tab sub ' + (UI.ptpDay === d ? 'on' : '') + '" data-cm-act="ptpDay" data-v="' + d + '">' + fmtD(d).slice(0, 5) + (d === TODAY_ISO ? ' (วันนี้)' : '') + ' <span class="n">' + days[d] + '</span></div>'; }).join('') + '</div>';
+    var allAmt = list.reduce(function (s, x) { return s + rowRemain(x.r); }, 0);
+    var MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    // การ์ดต่อวันนัด: สีตามความเกินนัด (วันนี้=เหลือง, 1-7 วัน=ส้ม, เกิน 7 วัน=แดง) — เลือกแล้วเป็นการ์ดส้มเข้ม
+    function dayCard(key, big, mid, badge, tone, n, amt) {
+      var on = UI.ptpDay === key, tones = { amber: ['#fff4e0', '#c2650a'], orange: ['#ffece0', '#d9480f'], red: ['#ffe3e3', '#c92a2a'], blue: ['#e7f1ff', '#1c7ed6'] }, t = tones[tone];
+      return '<div data-cm-act="ptpDay" data-v="' + key + '" style="cursor:pointer;border-radius:16px;padding:12px 14px;border:1px solid ' + (on ? 'transparent' : 'var(--line)') + ';background:' + (on ? 'linear-gradient(135deg,var(--o1),var(--o2))' : '#fff') + ';color:' + (on ? '#fff' : 'var(--ink)') + ';box-shadow:' + (on ? '0 8px 20px rgba(255,149,29,.35)' : '0 2px 8px rgba(0,0,0,.04)') + ';display:flex;flex-direction:column;gap:6px">' +
+        '<div style="display:flex;align-items:baseline;gap:6px"><span style="font-family:Prompt;font-weight:700;font-size:26px;line-height:1">' + big + '</span><span style="font-size:12.5px;font-weight:600;opacity:' + (on ? '.9' : '.65') + '">' + mid + '</span></div>' +
+        '<span style="align-self:flex-start;font-size:11px;font-weight:700;padding:2px 9px;border-radius:20px;background:' + (on ? 'rgba(255,255,255,.25)' : t[0]) + ';color:' + (on ? '#fff' : t[1]) + '">' + badge + '</span>' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-top:1px dashed ' + (on ? 'rgba(255,255,255,.4)' : 'var(--line)') + ';padding-top:6px"><b style="font-size:14px">' + n + ' ราย</b><span style="font-size:11.5px;opacity:' + (on ? '.95' : '.7') + '">฿' + money(amt) + '</span></div></div>';
+    }
+    var cards = dayCard('all', 'ทั้งหมด', '', 'ทุกวันนัด', 'blue', list.length, allAmt).replace('font-size:26px', 'font-size:19px') +
+      dayKeys.slice(0, 40).map(function (d) {
+        var over = diffDays(TODAY_ISO, d), dn = Number(d.slice(8, 10));
+        return dayCard(d, (dn < 10 ? '0' : '') + dn, MON[Number(d.slice(5, 7)) - 1] + (d.slice(0, 4) !== TODAY_ISO.slice(0, 4) ? ' ' + d.slice(0, 4) : ''),
+          over > 0 ? 'เกินมา ' + over + ' วัน' : 'ครบนัดวันนี้', over <= 0 ? 'amber' : over <= 7 ? 'orange' : 'red', days[d].n, days[d].amt);
+      }).join('');
+    var chips = '<div style="font-size:12.5px;color:var(--mute);margin-bottom:8px;font-weight:600">📅 เลือกวันที่นัดชำระ</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px;max-height:330px;overflow-y:auto;padding:4px 4px 8px">' + cards + '</div>';
     return '<div class="card"><h3>เกณฑ์</h3><div class="rule">• แสดงลูกค้าที่ <b>โทรแล้วนัดวันชำระ</b> (รับปากจะจ่าย / ขอเลื่อน) และ <b>ถึงวันนัดแล้ว</b> โดยดูจากการนัดครั้งล่าสุด<br>' +
       '• หากยังไม่ชำระตามที่นัด รายการจะค้างแสดงไว้ พร้อมบอกว่า <b>เกินวันนัดมากี่วัน</b> · จะหายไปเมื่อชำระครบ/ชำระตามยอดนัด หรือมีการโทรนัดวันใหม่</div></div>' +
       '<div class="card"><h3>ลูกค้านัดชำระที่ยังไม่ชำระ (' + shown.length + ' ราย · ยอดค้าง ฿' + money(total) + ')</h3>' + chips +
