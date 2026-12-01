@@ -300,23 +300,15 @@
     var shown = UI.ptpDay === 'all' ? list : list.filter(function (x) { return x.due === UI.ptpDay; });
     var total = shown.reduce(function (s, x) { return s + rowRemain(x.r); }, 0);
     var allAmt = list.reduce(function (s, x) { return s + rowRemain(x.r); }, 0);
-    var MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-    // การ์ดต่อวันนัด: สีตามความเกินนัด (วันนี้=เหลือง, 1-7 วัน=ส้ม, เกิน 7 วัน=แดง) — เลือกแล้วเป็นการ์ดส้มเข้ม
-    function dayCard(key, big, mid, badge, tone, n, amt) {
-      var on = UI.ptpDay === key, tones = { amber: ['#fff4e0', '#c2650a'], orange: ['#ffece0', '#d9480f'], red: ['#ffe3e3', '#c92a2a'], blue: ['#e7f1ff', '#1c7ed6'] }, t = tones[tone];
-      return '<div data-cm-act="ptpDay" data-v="' + key + '" style="cursor:pointer;border-radius:16px;padding:12px 14px;border:1px solid ' + (on ? 'transparent' : 'var(--line)') + ';background:' + (on ? 'linear-gradient(135deg,var(--o1),var(--o2))' : '#fff') + ';color:' + (on ? '#fff' : 'var(--ink)') + ';box-shadow:' + (on ? '0 8px 20px rgba(255,149,29,.35)' : '0 2px 8px rgba(0,0,0,.04)') + ';display:flex;flex-direction:column;gap:6px">' +
-        '<div style="display:flex;align-items:baseline;gap:6px"><span style="font-family:Prompt;font-weight:700;font-size:26px;line-height:1">' + big + '</span><span style="font-size:12.5px;font-weight:600;opacity:' + (on ? '.9' : '.65') + '">' + mid + '</span></div>' +
-        '<span style="align-self:flex-start;font-size:11px;font-weight:700;padding:2px 9px;border-radius:20px;background:' + (on ? 'rgba(255,255,255,.25)' : t[0]) + ';color:' + (on ? '#fff' : t[1]) + '">' + badge + '</span>' +
-        '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-top:1px dashed ' + (on ? 'rgba(255,255,255,.4)' : 'var(--line)') + ';padding-top:6px"><b style="font-size:14px">' + n + ' ราย</b><span style="font-size:11.5px;opacity:' + (on ? '.95' : '.7') + '">฿' + money(amt) + '</span></div></div>';
-    }
-    var cards = dayCard('all', 'ทั้งหมด', '', 'ทุกวันนัด', 'blue', list.length, allAmt).replace('font-size:26px', 'font-size:19px') +
-      dayKeys.slice(0, 40).map(function (d) {
-        var over = diffDays(TODAY_ISO, d), dn = Number(d.slice(8, 10));
-        return dayCard(d, (dn < 10 ? '0' : '') + dn, MON[Number(d.slice(5, 7)) - 1] + (d.slice(0, 4) !== TODAY_ISO.slice(0, 4) ? ' ' + d.slice(0, 4) : ''),
-          over > 0 ? 'เกินมา ' + over + ' วัน' : 'ครบนัดวันนี้', over <= 0 ? 'amber' : over <= 7 ? 'orange' : 'red', days[d].n, days[d].amt);
-      }).join('');
-    var chips = '<div style="font-size:12.5px;color:var(--mute);margin-bottom:8px;font-weight:600">📅 เลือกวันที่นัดชำระ</div>' +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px;max-height:330px;overflow-y:auto;padding:4px 4px 8px">' + cards + '</div>';
+    // เลือกวันนัดด้วย dropdown (ทั้งหมด / รายวัน) — ในตัวเลือกบอกวันที่ จำนวนราย ยอดค้าง และเกินนัดกี่วัน
+    var sel = '<select data-cm-bind="ptpDaySel" style="min-width:300px;max-width:100%"><option value="all"' + (UI.ptpDay === 'all' ? ' selected' : '') + '>ทุกวันนัด — ' + list.length + ' ราย · ฿' + money(allAmt) + '</option>' +
+      dayKeys.map(function (d) {
+        var over = diffDays(TODAY_ISO, d);
+        return '<option value="' + d + '"' + (UI.ptpDay === d ? ' selected' : '') + '>' + fmtD(d) + ' (' + (over > 0 ? 'เกินมา ' + over + ' วัน' : 'ครบนัดวันนี้') + ') — ' + days[d].n + ' ราย · ฿' + money(days[d].amt) + '</option>';
+      }).join('') + '</select>';
+    var selOver = UI.ptpDay === 'all' ? null : diffDays(TODAY_ISO, UI.ptpDay);
+    var chips = '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px"><span style="font-size:13px;color:var(--mute);font-weight:600">📅 วันที่นัดชำระ</span>' + sel +
+      (selOver === null ? '' : '<span class="pill ' + (selOver <= 0 ? 'p-amber' : selOver <= 7 ? 'p-amber' : 'p-red') + '">' + (selOver > 0 ? 'เกินมา ' + selOver + ' วัน' : 'ครบนัดวันนี้') + '</span>') + '</div>';
     return '<div class="card"><h3>เกณฑ์</h3><div class="rule">• แสดงลูกค้าที่ <b>โทรแล้วนัดวันชำระ</b> (รับปากจะจ่าย / ขอเลื่อน) และ <b>ถึงวันนัดแล้ว</b> โดยดูจากการนัดครั้งล่าสุด<br>' +
       '• หากยังไม่ชำระตามที่นัด รายการจะค้างแสดงไว้ พร้อมบอกว่า <b>เกินวันนัดมากี่วัน</b> · จะหายไปเมื่อชำระครบ/ชำระตามยอดนัด หรือมีการโทรนัดวันใหม่</div></div>' +
       '<div class="card"><h3>ลูกค้านัดชำระที่ยังไม่ชำระ (' + shown.length + ' ราย · ยอดค้าง ฿' + money(total) + ')</h3>' + chips +
@@ -644,7 +636,6 @@
     if (a === 'tab') { UI.tab = v; rerender(); }
     else if (a === 'page') { if (!t.disabled) { UI.page = Math.max(1, parseInt(v, 10) || 1); rerender(); } }
     else if (a === 'bucket') { UI.bucket = v; UI.dueDay = 'all'; UI.page = 1; UI.tab = 'work'; rerender(); }
-    else if (a === 'ptpDay') { UI.ptpDay = v; rerender(); }
     else if (a === 'dueDay') { UI.dueDay = v; UI.page = 1; rerender(); }
     else if (a === 'claim') claim(v);
     else if (a === 'open') { var r = findRow(cache, v); if (r) { UI.modal = v; UI.draft = freshDraft(r); rerender(); } }
@@ -677,6 +668,7 @@
     if (!CTX || !CTX.active()) return;
     var t = e.target, b = t.getAttribute && t.getAttribute('data-cm-bind'); if (!b) return;
     if (b === 'monthSel') { UI.month = t.value; UI.page = 1; UI.dueDay = 'all'; rerender(); }
+    else if (b === 'ptpDaySel') { UI.ptpDay = t.value; rerender(); }
     else if (b === 'staffF') { UI.staff = t.value; UI.page = 1; rerender(); }
     else if (b === 'pageSize') { UI.pageSize = parseInt(t.value, 10) || 50; UI.page = 1; rerender(); }
     else if (b === 'nos') { var i = UI.draft.nos.indexOf(t.value); if (t.checked && i === -1) UI.draft.nos.push(t.value); if (!t.checked && i !== -1) UI.draft.nos.splice(i, 1); }
