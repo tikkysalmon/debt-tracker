@@ -9,7 +9,7 @@
 (function (global) {
   'use strict';
   var CTX = null;
-  var UI = { tab: 'work', bucket: 'all', month: 'latest', dueDay: 'all', q: '', staff: 'all', page: 1, pageSize: 50, modal: null, draft: null, xfer: null };
+  var UI = { tab: 'work', ptpDay: 'all', bucket: 'all', month: 'latest', dueDay: 'all', q: '', staff: 'all', page: 1, pageSize: 50, modal: null, draft: null, xfer: null };
 
   /* ---------- ค่าคงที่ ---------- */
   var CALL_RESULTS = [
@@ -280,6 +280,44 @@
     return { r: r, c: c, due: due, why: why, late: diffDays(TODAY_ISO, due) };
   }
 
+  /* ---------- ลูกค้านัดชำระ ---------- */
+  // นัดล่าสุด (โทรแล้วลูกค้ารับปากจ่าย/ขอเลื่อน พร้อมวันที่นัด) ที่ถึงวันนัดแล้ว (วันนัด <= วันนี้) — ยังไม่ชำระตามนัดก็ค้างแสดงไว้
+  // พร้อมจำนวนวันที่เกินจากวันนัด; หายไปเมื่อชำระครบ/ชำระตามยอดที่นัดหลังวันโทร หรือมีการโทรนัดครั้งใหม่แทน (ใช้นัดครั้งล่าสุดเสมอ)
+  function ptpDue(r) {
+    if (rowRemain(r) <= 0.005 || !r.calls.length) return null;
+    var c = null;
+    for (var k = r.calls.length - 1; k >= 0; k--) { if (NEED_DATE[r.calls[k].result] && r.calls[k].ptpDate) { c = r.calls[k]; break; } }
+    if (!c || c.ptpDate > TODAY_ISO) return null;
+    var cd = c.at.slice(0, 10);
+    var paidAfter = r.payments.filter(function (p) { return p.date >= cd; }).reduce(function (s, p) { return s + p.amt; }, 0);
+    if (paidAfter >= (c.ptpAmt || 0.01)) return null;
+    return { r: r, c: c, due: c.ptpDate, over: diffDays(TODAY_ISO, c.ptpDate), paidAfter: paidAfter };
+  }
+  function viewPtp(list) {
+    var days = {}; list.forEach(function (x) { days[x.due] = (days[x.due] || 0) + 1; });
+    var dayKeys = Object.keys(days).sort().reverse();
+    if (UI.ptpDay !== 'all' && !days[UI.ptpDay]) UI.ptpDay = 'all';
+    var shown = UI.ptpDay === 'all' ? list : list.filter(function (x) { return x.due === UI.ptpDay; });
+    var total = shown.reduce(function (s, x) { return s + rowRemain(x.r); }, 0);
+    var chips = '<div class="tabs" style="margin-bottom:12px"><span class="muted" style="align-self:center">วันที่นัดชำระ:</span>' +
+      '<div class="tab sub ' + (UI.ptpDay === 'all' ? 'on' : '') + '" data-cm-act="ptpDay" data-v="all">ทั้งหมด <span class="n">' + list.length + '</span></div>' +
+      dayKeys.slice(0, 31).map(function (d) { return '<div class="tab sub ' + (UI.ptpDay === d ? 'on' : '') + '" data-cm-act="ptpDay" data-v="' + d + '">' + fmtD(d).slice(0, 5) + (d === TODAY_ISO ? ' (วันนี้)' : '') + ' <span class="n">' + days[d] + '</span></div>'; }).join('') + '</div>';
+    return '<div class="card"><h3>เกณฑ์</h3><div class="rule">• แสดงลูกค้าที่ <b>โทรแล้วนัดวันชำระ</b> (รับปากจะจ่าย / ขอเลื่อน) และ <b>ถึงวันนัดแล้ว</b> โดยดูจากการนัดครั้งล่าสุด<br>' +
+      '• หากยังไม่ชำระตามที่นัด รายการจะค้างแสดงไว้ พร้อมบอกว่า <b>เกินวันนัดมากี่วัน</b> · จะหายไปเมื่อชำระครบ/ชำระตามยอดนัด หรือมีการโทรนัดวันใหม่</div></div>' +
+      '<div class="card"><h3>ลูกค้านัดชำระที่ยังไม่ชำระ (' + shown.length + ' ราย · ยอดค้าง ฿' + money(total) + ')</h3>' + chips +
+      '<div style="overflow-x:auto"><table><thead><tr><th>รหัสลูกค้า</th><th>ชื่อลูกค้า</th><th>คำสั่งซื้อ</th><th>สินค้าที่ผ่อน</th><th>งวดที่ค้าง</th><th class="right">ยอดค้างชำระ</th><th>ผู้รับผิดชอบ</th><th>วันที่นัดชำระ</th><th>ชำระหลังโทร</th><th>เกินวันนัด</th><th></th></tr></thead><tbody>' +
+      (shown.length ? shown.map(function (x) {
+        var a = x.r;
+        return '<tr class="click" data-cm-act="open" data-v="' + esc(a.so) + '"><td class="code">' + esc(a.id) + '</td><td style="font-weight:600">' + esc(a.name) + '</td><td class="nowrap" style="color:var(--o2);font-weight:600">' + esc(a.so) + '</td><td style="min-width:150px">' + prodHtml(a) + '</td>' +
+          '<td class="nowrap"><span class="pill p-red">' + esc(instLabel(unpaid(a))) + '</span></td><td class="right nowrap" style="font-weight:700;color:#e03131">฿' + money(rowRemain(a)) + '</td>' +
+          '<td class="nowrap">' + (a.owner ? '<b>' + esc(a.owner) + '</b>' : '<span class="pill p-amber">ยังไม่มีผู้รับผิดชอบ</span>') + '</td>' +
+          '<td class="nowrap"><b>' + fmtD(x.due) + '</b>' + (x.c.ptpAmt ? '<div class="muted" style="color:#c2650a">นัด ฿' + money(x.c.ptpAmt) + '</div>' : '') + '<div class="muted">โทรเมื่อ ' + fmtDT(x.c.at) + ' · ' + esc(x.c.by) + '</div></td>' +
+          '<td class="nowrap">' + (x.paidAfter > 0 ? '฿' + money(x.paidAfter) : '<span class="muted">ยังไม่มี</span>') + '</td>' +
+          '<td class="nowrap"><span class="pill ' + (x.over > 0 ? 'p-red' : 'p-amber') + '">' + (x.over > 0 ? 'เกินมา ' + x.over + ' วัน' : 'ครบนัดวันนี้') + '</span></td>' +
+          '<td><button class="btn sm" data-cm-act="open" data-v="' + esc(a.so) + '">📞 โทรติดตาม</button></td></tr>';
+      }).join('') : '<tr><td colspan="11" style="text-align:center;padding:32px;color:#8d93a0">ไม่มีลูกค้านัดชำระที่ค้างอยู่ 🎉</td></tr>') + '</tbody></table></div></div>';
+  }
+
   /* ---------- สิทธิ์ ---------- */
   function me() { return CTX.actor(); }
   function isAdmin() { return CTX.isAdmin(); }
@@ -519,10 +557,11 @@
     refreshToday();
     var rows = buildRows(); cache = rows;
     var alerts = rows.filter(function (r) { return rowSnap(r) > 0.005; }).map(repeatAlert).filter(Boolean).sort(function (a, b) { return b.late - a.late; });
+    var ptps = rows.map(ptpDue).filter(Boolean).sort(function (a, b) { return b.over - a.over; });
     var h = '<style>' + CSS_PREFIXED + '</style>' +
       '<div class="root"><div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px"><h1 style="margin:0;font-size:21px;font-family:Prompt">การโทรติดตามหนี้</h1><div class="muted">วันนี้ ' + fmtD(TODAY_ISO) + ' · ผู้ใช้ปัจจุบัน: <b>' + esc(me()) + '</b></div></div>' +
-      '<div class="tabs"><div class="tab ' + (UI.tab === 'work' ? 'on' : '') + '" data-cm-act="tab" data-v="work">📞 รายการโทรติดตาม</div><div class="tab ' + (UI.tab === 'alert' ? 'on' : '') + '" data-cm-act="tab" data-v="alert">🔔 ต้องติดตามซ้ำ <span class="n">' + alerts.length + '</span></div></div>' +
-      (UI.tab === 'alert' ? viewAlert(alerts) : viewWork(rows, alerts)) + (UI.modal ? modalHtml(rows) : '') + xferHtml(rows) + '</div>';
+      '<div class="tabs"><div class="tab ' + (UI.tab === 'work' ? 'on' : '') + '" data-cm-act="tab" data-v="work">📞 รายการโทรติดตาม</div><div class="tab ' + (UI.tab === 'alert' ? 'on' : '') + '" data-cm-act="tab" data-v="alert">🔔 ต้องติดตามซ้ำ <span class="n">' + alerts.length + '</span></div><div class="tab ' + (UI.tab === 'ptp' ? 'on' : '') + '" data-cm-act="tab" data-v="ptp">🤝 ลูกค้านัดชำระ <span class="n">' + ptps.length + '</span></div></div>' +
+      (UI.tab === 'ptp' ? viewPtp(ptps) : UI.tab === 'alert' ? viewAlert(alerts) : viewWork(rows, alerts)) + (UI.modal ? modalHtml(rows) : '') + xferHtml(rows) + '</div>';
     return prefixClasses(h);
   }
   function rerender() { CTX.render(); }
@@ -590,6 +629,7 @@
     if (a === 'tab') { UI.tab = v; rerender(); }
     else if (a === 'page') { if (!t.disabled) { UI.page = Math.max(1, parseInt(v, 10) || 1); rerender(); } }
     else if (a === 'bucket') { UI.bucket = v; UI.dueDay = 'all'; UI.page = 1; UI.tab = 'work'; rerender(); }
+    else if (a === 'ptpDay') { UI.ptpDay = v; rerender(); }
     else if (a === 'dueDay') { UI.dueDay = v; UI.page = 1; rerender(); }
     else if (a === 'claim') claim(v);
     else if (a === 'open') { var r = findRow(cache, v); if (r) { UI.modal = v; UI.draft = freshDraft(r); rerender(); } }
