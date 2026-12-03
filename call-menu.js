@@ -9,7 +9,7 @@
 (function (global) {
   'use strict';
   var CTX = null;
-  var UI = { tab: 'work', ptpDay: 'all', bucket: 'all', month: 'latest', dueDay: 'all', q: '', staff: 'all', page: 1, pageSize: 50, modal: null, draft: null, xfer: null };
+  var UI = { tab: 'work', ptpDay: 'all', bucket: 'all', month: 'latest', dueDay: 'all', q: '', staff: 'all', page: 1, pageSize: 50, modal: null, draft: null, xfer: null, pinned: {} };
 
   /* ---------- ค่าคงที่ ---------- */
   var CALL_RESULTS = [
@@ -318,7 +318,7 @@
         return '<tr class="click" data-cm-act="open" data-v="' + esc(a.so) + '"><td class="code">' + esc(a.id) + '</td><td style="font-weight:600">' + esc(a.name) + '</td><td class="nowrap" style="color:var(--o2);font-weight:600">' + esc(a.so) + '</td><td style="min-width:150px">' + prodHtml(a) + '</td>' +
           '<td class="nowrap"><span class="pill p-red">' + esc(instLabel(unpaid(a))) + '</span></td><td class="right nowrap" style="font-weight:700;color:#e03131">฿' + money(rowRemain(a)) + '</td>' +
           '<td class="nowrap">' + (a.owner ? '<b>' + esc(a.owner) + '</b>' : '<span class="pill p-amber">ยังไม่มีผู้รับผิดชอบ</span>') + '</td>' +
-          '<td class="nowrap"><b>' + fmtD(x.due) + '</b>' + (x.c.ptpAmt ? '<div class="muted" style="color:#c2650a">นัด ฿' + money(x.c.ptpAmt) + '</div>' : '') + '<div class="muted">โทรเมื่อ ' + fmtDT(x.c.at) + ' · ' + esc(x.c.by) + '</div></td>' +
+          '<td class="nowrap"><b>' + fmtD(x.due) + '</b>' + (x.c.ptpAmt ? '<div class="muted" style="color:#c2650a">นัด ฿' + money(x.c.ptpAmt) + '</div>' : '') + '' + (function () { var lc = lastCall(a); return '<div class="muted">โทรล่าสุด ' + fmtDT(lc.at) + ' · ' + esc(lc.by) + '</div><div class="muted">ผล: ' + esc(RES_LABEL[lc.result] || lc.result || '-') + '</div>'; })() + '</td>' +
           '<td class="nowrap">' + (x.paidAfter > 0 ? '฿' + money(x.paidAfter) : '<span class="muted">ยังไม่มี</span>') + '</td>' +
           '<td class="nowrap"><span class="pill ' + (x.over > 0 ? 'p-red' : 'p-amber') + '">' + (x.over > 0 ? 'เกินมา ' + x.over + ' วัน' : 'ครบนัดวันนี้') + '</span></td>' +
           '<td><button class="btn sm" data-cm-act="open" data-v="' + esc(a.so) + '">📞 โทรติดตาม</button></td></tr>';
@@ -365,6 +365,7 @@
     var maxAmt = Math.max(1, Math.max.apply(null, per.map(function (p) { return p.amt; })));
     var total = per.reduce(function (s, p) { return s + p.amt; }, 0);
     var callsToday = rowsAll.reduce(function (s, r) { return s + r.calls.filter(function (c) { return c.at.slice(0, 10) === TODAY_ISO; }).length; }, 0);
+    var claimedNoCall = active.filter(function (r) { return r.owner && !r.calls.length; });
     var unowned = active.filter(function (r) { return !r.owner; }), mine = active.filter(function (r) { return r.owner && r.owner === me(); });
     var h = '';
     h += '<div class="card" style="padding:16px 20px;background:#fff8e6"><b>รอบตัดยอดลูกหนี้เข้าเมนูโทรติดตาม</b> <span class="muted">— ระบบดึงยอดค้างชำระ เวลา 00:00 น. ของวันโทร (ใช้ยอดค้าง ณ สิ้นวันตัดยอด)</span>' +
@@ -374,11 +375,11 @@
     h += '<div class="card" style="padding:12px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>📅 ยอดค้างชำระตามเดือนครบกำหนดชำระ</b>' +
       '<select data-cm-bind="monthSel"><option value="latest"' + (UI.month === 'latest' ? ' selected' : '') + '>รอบล่าสุดที่ดึงแล้ว — ยอดสะสม (ค่าเริ่มต้น)</option>' + monthOptions().slice().reverse().map(function (mk) { return '<option value="' + mk + '"' + (UI.month === mk ? ' selected' : '') + '>' + esc(monthLabel(mk)) + '</option>'; }).join('') + '</select>' +
       '<span class="muted">' + (UI.month === 'latest' ? 'ยอดสะสม ณ วันตัดยอดล่าสุดของแต่ละวันครบกำหนด (รวมค้างเดือนก่อนๆ)' : 'เฉพาะงวดที่ครบกำหนดเดือน' + esc(monthLabel(UI.month)) + ' ยอดคงเหลือปัจจุบัน — ตรงกับกราฟ Dashboard แต่ไม่รวมลูกค้าดำเนินคดี/จำหน่ายชื่อ/ยกเลิก · ยังแยกตามวันครบกำหนดเหมือนเดิม') + '</span></div>';
-    var tabsDef = [['all', 'ทั้งหมด', active.length], ['due', 'วันครบกำหนดชำระ', active.length], ['unowned', 'ยังไม่มีผู้รับผิดชอบ', unowned.length], ['mine', 'ลูกค้าของฉัน', mine.length]];
+    var tabsDef = [['all', 'ทั้งหมด', active.length], ['due', 'วันครบกำหนดชำระ', active.length], ['unowned', 'ยังไม่มีผู้รับผิดชอบ', unowned.length], ['mine', 'ลูกค้าของฉัน', mine.length], ['claimed', 'รับแล้วยังไม่ได้โทร', claimedNoCall.length]];
     if (isAdmin()) tabsDef.push(['paid', '✅ ชำระแล้ว', paidRows.length]);
     if (!tabsDef.some(function (t) { return t[0] === UI.bucket; })) UI.bucket = 'all';
     h += '<div class="tabs">' + tabsDef.map(function (t) { return '<div class="tab sub ' + (UI.bucket === t[0] ? 'on' : '') + '" data-cm-act="bucket" data-v="' + t[0] + '">' + t[1] + ' <span class="n">' + t[2] + '</span></div>'; }).join('') + '</div>';
-    var rows = UI.bucket === 'paid' ? paidRows : UI.bucket === 'unowned' ? unowned : UI.bucket === 'mine' ? mine : active;
+    var rows = UI.bucket === 'paid' ? paidRows : UI.bucket === 'unowned' ? unowned.concat(active.filter(function (r) { return r.owner && UI.pinned[r.so]; })) : UI.bucket === 'claimed' ? claimedNoCall.concat(active.filter(function (r) { return r.calls.length && UI.pinned[r.so]; })) : UI.bucket === 'mine' ? mine : active;
     if (UI.bucket === 'due' || UI.bucket === 'mine') {
       var sumOf = function (rs) { return rs.reduce(function (a, r) { return a + rowSnap(r); }, 0); };
       var CALL_STAT_FROM = '2026-11-18'; // นับเฉพาะการโทรตั้งแต่วันนี้ (ข้อมูลการโทรที่ใช้คำนวณค่าคอม)
@@ -577,8 +578,9 @@
   function claim(so) {
     var r = findRow(cache, so); if (!r) return;
     if (r.owner) { toast('ลูกค้ารายนี้มีผู้รับผิดชอบแล้ว: ' + r.owner); rerender(); return; }
+    UI.pinned[so] = true;
     CTX.patchOrder(so, function (o) { return Object.assign({}, o, { callOwner: me(), callOwnerLog: appendLog(o, { at: CTX.nowTimestamp(), by: me(), from: null, to: me(), why: 'พนักงานกดรับเป็นของตัวเอง', xfer: false }) }); });
-    toast('✓ ลูกค้ารายนี้เป็นของ ' + me() + ' แล้ว');
+    toast('✓ ' + r.name + ' (' + r.id + ') เป็นของ ' + me() + ' แล้ว — ดูได้ที่แท็บ "รับแล้วยังไม่ได้โทร"');
   }
   function saveCall() {
     var r = findRow(cache, UI.modal), d = UI.draft; if (!r) return;
@@ -617,7 +619,7 @@
       if (claimLog) { patch.callOwner = me(); patch.callOwnerLog = appendLog(o, { at: entry.at, by: me(), from: null, to: me(), why: 'รับผิดชอบอัตโนมัติจากการบันทึกโทรครั้งแรก', xfer: false }); }
       return Object.assign({}, o, patch);
     });
-    UI.draft = null; UI.modal = null;
+    UI.pinned[r.so] = true; UI.draft = null; UI.modal = null;
     toast('บันทึกแล้ว → อัปเดตหมายเหตุของ ' + keysLabel(d.nos, r) + (claimLog ? ' · ล็อกลูกค้าเป็นของ ' + me() : ''));
   }
   function xferConfirm() {
@@ -635,7 +637,7 @@
     var a = t.getAttribute('data-cm-act'), v = t.getAttribute('data-v');
     if (a === 'tab') { UI.tab = v; rerender(); }
     else if (a === 'page') { if (!t.disabled) { UI.page = Math.max(1, parseInt(v, 10) || 1); rerender(); } }
-    else if (a === 'bucket') { UI.bucket = v; UI.dueDay = 'all'; UI.page = 1; UI.tab = 'work'; rerender(); }
+    else if (a === 'bucket') { UI.pinned = {}; UI.bucket = v; UI.dueDay = 'all'; UI.page = 1; UI.tab = 'work'; rerender(); }
     else if (a === 'dueDay') { UI.dueDay = v; UI.page = 1; rerender(); }
     else if (a === 'claim') claim(v);
     else if (a === 'open') { var r = findRow(cache, v); if (r) { UI.modal = v; UI.draft = freshDraft(r); rerender(); } }
